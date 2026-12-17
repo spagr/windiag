@@ -1,0 +1,63 @@
+<!doctype html>
+<!-- WebGL zatezovy test: 60 s kresli narocnou scenu (raymarching ve fragment
+     shaderu + 3000 rotujicich trojuhelniku), meri FPS a vysledek posle POSTem
+     na /result (posloucha webgl-listener.ps1). Opakuje se kazdych 5 minut. -->
+<html><head><meta charset="utf-8"><title>WebGL test</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{width:100%;height:100%;display:block}
+#o{position:fixed;left:8px;top:8px;color:#0f0;font:14px monospace;background:rgba(0,0,0,.6);padding:6px;white-space:pre}</style></head>
+<body><canvas id="c"></canvas><div id="o">start…</div>
+<script>
+const DURATION=60000, REPEAT=300000, c=document.getElementById('c'), o=document.getElementById('o');
+let lost=0, run=0;
+c.addEventListener('webglcontextlost',e=>{lost++;e.preventDefault();});
+const gl=c.getContext('webgl',{antialias:false,powerPreference:'high-performance'});
+function post(d){fetch('/result',{method:'POST',body:JSON.stringify(d)}).catch(()=>{});}
+if(!gl){post({error:'WebGL neni k dispozici',ua:navigator.userAgent});o.textContent='WebGL neni k dispozici';}
+else{
+const dbg=gl.getExtension('WEBGL_debug_renderer_info');
+const renderer=dbg?gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER);
+const vendor=dbg?gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL):gl.getParameter(gl.VENDOR);
+function sh(t,s){const x=gl.createShader(t);gl.shaderSource(x,s);gl.compileShader(x);return x;}
+function prog(v,f){const p=gl.createProgram();gl.attachShader(p,sh(gl.VERTEX_SHADER,v));gl.attachShader(p,sh(gl.FRAGMENT_SHADER,f));gl.linkProgram(p);return p;}
+// 1) pozadi: raymarching pres celou obrazovku (zatez fragment shaderu)
+const bg=prog('attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}',
+`precision highp float;uniform float t;uniform vec2 r;
+float map(vec3 p){p.xz=mod(p.xz+2.,4.)-2.;float s=length(p-vec3(0.,sin(t+p.x)*.5,0.))-1.;float f=p.y+1.2+.1*sin(p.x*4.+t)*sin(p.z*4.);return min(s,f);}
+void main(){vec2 uv=(gl_FragCoord.xy*2.-r)/r.y;vec3 ro=vec3(sin(t*.3)*3.,1.,t*2.),rd=normalize(vec3(uv,1.5));float d=0.;
+for(int i=0;i<56;i++){float h=map(ro+rd*d);if(h<.002)break;d+=h;if(d>40.)break;}
+vec3 p=ro+rd*d;vec2 e=vec2(.01,0.);vec3 n=normalize(vec3(map(p+e.xyy)-map(p-e.xyy),map(p+e.yxy)-map(p-e.yxy),map(p+e.yyx)-map(p-e.yyx)));
+float l=max(dot(n,normalize(vec3(.5,.8,-.3))),0.);vec3 col=mix(vec3(.1,.2,.5),vec3(1.,.6,.2),l)*exp(-d*.05);gl_FragColor=vec4(col,1.);}`);
+const quad=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+// 2) popredi: 3000 rotujicich polopruhlednych trojuhelniku (zatez geometrie a blendingu)
+const N=3000,tri=prog(`attribute vec3 a;attribute vec3 s;uniform float t;varying vec3 v;
+void main(){float g=t*s.z+s.x*6.28;vec2 q=vec2(a.x*cos(g)-a.y*sin(g),a.x*sin(g)+a.y*cos(g))*.06;
+gl_Position=vec4(q+vec2(sin(t*.4*s.z+s.x*40.),cos(t*.3*s.z+s.y*40.))*.95,0.,1.);v=vec3(s.x,s.y,1.-s.x);}`,
+'precision mediump float;varying vec3 v;void main(){gl_FragColor=vec4(v,.35);}');
+const A=new Float32Array(N*18);for(let i=0;i<N;i++){const sx=Math.random(),sy=Math.random(),sz=.5+Math.random()*2;
+[[0,1],[-.87,-.5],[.87,-.5]].forEach((q,k)=>A.set([q[0],q[1],0,sx,sy,sz],i*18+k*6));}
+const tb=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,tb);gl.bufferData(gl.ARRAY_BUFFER,A,gl.STATIC_DRAW);
+function draw(t){
+  if(c.width!==c.clientWidth||c.height!==c.clientHeight){c.width=c.clientWidth;c.height=c.clientHeight;}
+  gl.viewport(0,0,c.width,c.height);gl.disable(gl.BLEND);
+  gl.useProgram(bg);gl.bindBuffer(gl.ARRAY_BUFFER,quad);let l=gl.getAttribLocation(bg,'p');gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,2,gl.FLOAT,false,0,0);
+  gl.uniform1f(gl.getUniformLocation(bg,'t'),t);gl.uniform2f(gl.getUniformLocation(bg,'r'),c.width,c.height);gl.drawArrays(gl.TRIANGLES,0,3);
+  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE);
+  gl.useProgram(tri);gl.bindBuffer(gl.ARRAY_BUFFER,tb);const a=gl.getAttribLocation(tri,'a'),s=gl.getAttribLocation(tri,'s');
+  gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,3,gl.FLOAT,false,24,0);gl.enableVertexAttribArray(s);gl.vertexAttribPointer(s,3,gl.FLOAT,false,24,12);
+  gl.uniform1f(gl.getUniformLocation(tri,'t'),t);gl.drawArrays(gl.TRIANGLES,0,N*3);
+}
+function test(){
+  run++;const ft=[];let t0=performance.now(),last=t0,hidden=0;
+  function frame(now){
+    if(document.hidden)hidden++;
+    draw(now/1000);ft.push(now-last);last=now;
+    if(now-t0<DURATION){requestAnimationFrame(frame);if(ft.length%30===0)o.textContent='beh '+run+'  '+Math.round((now-t0)/1000)+' s  '+(1000/(ft[ft.length-1]||16)).toFixed(0)+' fps';}
+    else{ft.shift();const s=[...ft].sort((a,b)=>a-b),sum=ft.reduce((a,b)=>a+b,0),q=p=>s[Math.min(s.length-1,Math.floor(s.length*p))];
+      const d={time:new Date().toISOString(),run,frames:ft.length,avg_fps:+(1000*ft.length/sum).toFixed(1),p50_ms:+q(.5).toFixed(1),p95_ms:+q(.95).toFixed(1),p99_ms:+q(.99).toFixed(1),max_ms:+s[s.length-1].toFixed(1),
+        frames_over_100ms:ft.filter(x=>x>100).length,context_lost:lost,hidden_frames:hidden,width:c.width,height:c.height,renderer,vendor,cores:navigator.hardwareConcurrency,deviceMemoryGB:navigator.deviceMemory||null,ua:navigator.userAgent};
+      post(d);o.textContent=JSON.stringify(d,null,1);setTimeout(test,REPEAT-DURATION);}
+  }
+  requestAnimationFrame(frame);
+}
+test();}
+</script></body></html>
