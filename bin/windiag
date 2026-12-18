@@ -70,6 +70,13 @@ Udrzba (meni system, pta se)
   reboot                restart a cekani na navrat SSH
   notify "nadpis" "text" [sekund]   bublina prihlasenemu uzivateli
 
+Plocha uzivatele
+  banner on|off         zapne / vypne listu na plose (zelena = volno) a mereni odezvy plochy
+  banner set "text" [minut]   cervena lista s textem, co se prave deje (vychozi 60 minut)
+  banner clear          zpet na zelenou "volno"
+  banner get [od] [do]  stahne zaznam odezvy plochy a vyhodnoti ho ('YYYY-MM-DD HH:MM')
+  screenshot            snimek plochy prihlaseneho uzivatele do hosts/<host>/
+
 Sledovani a zatez
   monitor on|off|get    zaznam stavu kazdych 30 s / vypnout / stahnout a vyhodnotit
   stress cpu|ram|disk [minut]   zatezovy test jako uloha na pozadi
@@ -116,6 +123,23 @@ reboot) need_host; confirm "Restartovat $HOST?"
 notify) need_host; [ $# -ge 2 ] || die 'pouziti: windiag notify "nadpis" "text" [sekund]'
   t=$(mktemp); printf '%s\n%s\n' "$1" "$2" > "$t"; scp -q "$t" "$HOST":C:/Diag/out/notify.txt 2>&1 | clean; rm -f "$t"
   rrun notify.ps1 -Seconds "${3:-15}" ;;
+banner) need_host
+  case "${1:-}" in
+    on) rrun banner-install.ps1 ;;
+    off) rrun banner-install.ps1 -Remove ;;
+    set|clear)
+      t=""; [ "$1" = set ] && { [ $# -ge 2 ] || die 'pouziti: windiag banner set "text" [minut]'; t=$(printf '%s' "$2" | base64 | tr -d '\n'); }
+      # text jde jako base64 (diakritika), konec platnosti se pocita z hodin ciloveho pocitace
+      rssh "\$x = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('$t')); if (-not (Test-Path $R\\banner)) { 'lista neni zapnuta (windiag banner on)'; exit 1 }; [IO.File]::WriteAllText('$R\\banner\\stav.txt', \$(if (\$x) { \$x + [Environment]::NewLine + (Get-Date).AddMinutes(${3:-60}).ToString('yyyy-MM-dd HH:mm') } else { '' }), (New-Object Text.UTF8Encoding \$false)); \$(if (\$x) { 'lista: ' + \$x + ' (do ' + (Get-Date).AddMinutes(${3:-60}).ToString('HH:mm') + ')' } else { 'lista: volno' })" ;;
+    get) mkdir -p "$ROOT/hosts/$HOST"; scp -q "$HOST":C:/Diag/banner/odezva.csv "$ROOT/hosts/$HOST/" 2>&1 | clean
+         python3 "$ROOT/lib/analyze_response.py" "$ROOT/hosts/$HOST/odezva.csv" ${2:+"$2"} ${3:+"$3"} ;;
+    *) die 'pouziti: windiag banner on|off|set "text" [minut]|clear|get [od] [do]' ;;
+  esac ;;
+screenshot) need_host; mkdir -p "$ROOT/hosts/$HOST"
+  o=$(rrun screenshot.ps1); echo "$o"; case "$o" in OK*) ;; *) exit 1 ;; esac
+  f="$ROOT/hosts/$HOST/screenshot-$(date +%Y%m%d-%H%M%S).png"
+  scp -q "$HOST":C:/Diag/out/screenshot.png "$f" 2>&1 | clean; rssh "Remove-Item $R\\out\\screenshot.png -Force -ErrorAction SilentlyContinue"
+  [ -s "$f" ] && echo "ulozeno: $f" || die "snimek se nepodarilo stahnout" ;;
 monitor) need_host
   case "${1:-}" in
     on) rrun monitor-install.ps1 ;;

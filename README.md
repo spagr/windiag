@@ -12,6 +12,7 @@ Bez agenta na cíli: stačí vestavěný OpenSSH Server a PowerShell.
 | `bin/windiag` | Spouštěč pro počítač obsluhy. Nahraje skripty, spustí operaci, u dlouhých věcí založí úlohu a čeká na ni. |
 | `runbooks/` | Postupy v Markdownu. Každý blok `bash` je jeden příkaz, který se dá spustit tlačítkem. |
 | `lib/` | Pomocné nástroje pro vyhodnocení na straně obsluhy. |
+| `.claude/skills/` | Návody pro Claude Code, kdy a jak jednotlivé operace použít. |
 | `hosts/` | Stažená data z jednotlivých počítačů. Není ve verzování. |
 
 ## Příprava notebooku, který čeká na diagnostiku
@@ -109,6 +110,7 @@ Počítač je připravený a připojený, dál podle čísel:
 5. [Domácí „kiosk"](runbooks/05-kiosk.md)
 6. [Úklid](runbooks/06-uklid.md)
 7. [Tailscale](runbooks/07-tailscale.md) – volitelné, pro počítače mimo místní síť
+8. [Plocha uživatele](runbooks/08-plocha.md) – lišta „co se právě děje", měření odezvy a snímek plochy
 
 ## Spouštění bloků z Markdownu
 
@@ -131,6 +133,7 @@ Bloky `powershell` jsou určené k opsání na cílovém počítači, ne ke spu�
 Vyzkoušeno na jednom notebooku (HP ProBook, Windows 11 26H2, české prostředí):
 `ping`, `push`, `inventory`, `errors`, `drivers`, `input`, `fetch`, `update`, `reboot`, `notify`,
 `monitor on|off|get`, `stress ram`, `wait`, `log`, `run`, `job`, `cleanup keep-power`.
+Na druhém notebooku (HP ProBook, Windows 11 Home): `banner on|set|clear|get` a `screenshot`.
 
 Přes spouštěč zatím neproběhly: `apps`, `repair`, `stress cpu`, `stress disk` a `cleanup` s vrácením napájení
 (skripty pod nimi ano). Tlačítka v editorech a část o Tailscale vyzkoušené nejsou.
